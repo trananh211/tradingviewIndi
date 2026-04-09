@@ -16,11 +16,11 @@ bias_reason = input.bool(false, "Show Bias Reasoning", tooltip = "Giải thích 
 season = input.string(defval='Winter/Spring', options=['Winter/Spring', 'Summer/Fall'], title='US Season', group=groupAsianSessionRange2, inline="session1")
 
 structure_type = input.string ("Choch with IDM",title='Structure type', group=DefaultStructSetting, options=["Choch without IDM", "Choch with IDM"])
-showHL = input.bool(true, "Mark H/L", inline = "HL_Struct", group = DefaultStructSetting)
+showHL = input.bool(false, "Mark H/L", inline = "HL_Struct", group = DefaultStructSetting)
 colorHL = input.color(color.rgb(0, 0, 0, 8), "High/Low", group = DefaultStructSetting, inline = "HL_Struct")
 showVolMajor = input.bool(true, "Show Volume on Major HL", group = DefaultStructSetting)
-showVolGann = input.bool(true, "Show Volume on Gann waves", group = DefaultStructSetting)
-showCircleHL = input.bool(false, "Mark Circle", inline = "HL_Circle", group = DefaultStructSetting)
+
+showCircleHL = input.bool(true, "Mark Circle", inline = "HL_Circle", group = DefaultStructSetting)
 bull = input.color(color.rgb(76, 175, 79, 8), "Bullish", inline = "HL_Circle", group = DefaultStructSetting)
 bear = input.color(color.rgb(255, 82, 82, 8)  , "Bearish", inline = "HL_Circle", group = DefaultStructSetting)
 
@@ -36,6 +36,7 @@ size_internalStructure = switch internalStructureType
     "auto" => size.auto
 puUpco = input.color(#f57f17  , "High pivots", inline = "Line3", group = DefaultStructSetting)
 puDnco = input.color(#006064, "Low pivots" , inline = "Line3", group = DefaultStructSetting)
+showVolGann = input.bool(true, "Show Volume on Gann waves", group = DefaultStructSetting)
 
 showBOS = input.bool(true, "Show B O S", group = DefaultStructSetting, inline = "sShowLine")
 showChoChStructure = input.bool(true, "Show CHoCH", group = DefaultStructSetting, inline = "sShowLine")
@@ -1146,1010 +1147,142 @@ drawPrevStrc(showMid, MID_TEXT)
 //#endregion
 
 //----- Gann wave-------
-//----- Gann wave (F1 & SF1) với volume động -----
-DefaultGannMLSetting = "[Gann][SGann][Color][ChoCh Gann][ChoCh SGann]"
-showF1GannML = input.bool(true,"", group = DefaultGannMLSetting,inline = "showF1GannML")
-showSF1GannML = input.bool(true,"F1", group = DefaultGannMLSetting,inline = "showF1GannML")
-colorF1GannML = input.color(#1b5e20, '', group = DefaultGannMLSetting,inline = "showF1GannML")
-showChoChF1GannML = input.bool(true,"", group = DefaultGannMLSetting,inline = "showF1GannML")
-showChoChSF1GannML = input.bool(true,"", group = DefaultGannMLSetting,inline = "showF1GannML")
-
-// Cumulative volume array
-var float[] g_cumVol = array.new<float>()
-if barstate.isnew and barstate.isconfirmed
-    float lastCum = array.size(g_cumVol) > 0 ? array.get(g_cumVol, array.size(g_cumVol)-1) : 0.0
-    array.push(g_cumVol, lastCum + volume)
-
-f_get_vol_by_idx(int start, int end) =>
-    int s = math.min(start, end)
-    int e = math.max(start, end)
-    float volStart = s > 0 ? array.get(g_cumVol, s-1) : 0.0
-    float volEnd   = array.get(g_cumVol, e)
-    volEnd - volStart
-
-type GannWave
-    int     startBar = na
-    int     endBar   = na
-    float   startVal = 0.0
-    float   endVal   = 0.0
-    bool    isUp     = false
-    line    ln       = na
-    label   volLbl   = na
-
-var GannWave[] g_f1Waves   = array.new<GannWave>()
-var GannWave[] g_sf1Waves  = array.new<GannWave>()
-var int[]      g_swingBars = array.new<int>()
-var float[]    g_swingVals = array.new<float>()
-
-f_delete_gann_wave(GannWave w) =>
-    if not na(w.ln)
-        line.delete(w.ln)
-    if not na(w.volLbl)
-        label.delete(w.volLbl)
-
-f_create_gann_wave(int b1, float v1, int b2, float v2, color col, bool isSF) =>
-    GannWave w = GannWave.new()
-    w.startBar := b1
-    w.endBar := b2
-    w.startVal := v1
-    w.endVal := v2
-    w.isUp := v2 > v1
-    w.ln := line.new(b1, v1, b2, v2, xloc=xloc.bar_index, color=col, width=1, style=isSF ? line.style_solid : line.style_dotted)
-    float vol = f_get_vol_by_idx(b1, b2)
-    string volTxt = vol >= 1000 ? str.tostring(vol/1000, "#.##") + "K" : str.tostring(vol, "#")
-    float yOffset = (high[b2] - low[b2]) * 0.4
-    float labelY = w.isUp ? v2 + yOffset : v2 - yOffset
-    w.volLbl := label.new(b2, labelY, volTxt, xloc=xloc.bar_index, color=color.new(color.black,100), textcolor=col, style=label.style_label_center, size=size.tiny)
-    w
-
-f_update_gann_wave(GannWave w, int newBar, float newVal, color col) =>
-    if not (na(w) or na(w.ln) or newBar == w.endBar)
-        w.endBar := newBar
-        w.endVal := newVal
-        w.isUp := newVal > w.startVal
-        line.set_xy2(w.ln, newBar, newVal)
-        float vol = f_get_vol_by_idx(w.startBar, newBar)
-        string volTxt = vol >= 1000 ? str.tostring(vol/1000, "#.##") + "K" : str.tostring(vol, "#")
-        float yOffset = (high[newBar] - low[newBar]) * 0.4
-        float labelY = w.isUp ? newVal + yOffset : newVal - yOffset
-        label.set_xy(w.volLbl, newBar, labelY)
-        label.set_text(w.volLbl, volTxt)
-
-f_trim_gann_waves(GannWave[] waves, int maxKeep) =>
-    while array.size(waves) > maxKeep
-        f_delete_gann_wave(array.shift(waves))
-
-f_draw_gann_waves() =>
-    // Xóa cũ
-    for w in g_f1Waves
-        f_delete_gann_wave(w)
-    for w in g_sf1Waves
-        f_delete_gann_wave(w)
-    array.clear(g_f1Waves)
-    array.clear(g_sf1Waves)
-    
-    if array.size(g_swingBars) >= 2
-        // Vẽ F1
-        for i = 1 to array.size(g_swingBars)-1
-            int b1 = array.get(g_swingBars, i-1)
-            float v1 = array.get(g_swingVals, i-1)
-            int b2 = array.get(g_swingBars, i)
-            float v2 = array.get(g_swingVals, i)
-            array.push(g_f1Waves, f_create_gann_wave(b1, v1, b2, v2, colorF1GannML, false))
-        // Vẽ SF1
-        if array.size(g_f1Waves) >= 2
-            for i = 1 to array.size(g_f1Waves)-1
-                GannWave prev = array.get(g_f1Waves, i-1)
-                GannWave curr = array.get(g_f1Waves, i)
-                int b1 = prev.endBar
-                float v1 = prev.endVal
-                int b2 = curr.endBar
-                float v2 = curr.endVal
-                array.push(g_sf1Waves, f_create_gann_wave(b1, v1, b2, v2, colorF1GannML, true))
-    f_trim_gann_waves(g_f1Waves, 20)
-    f_trim_gann_waves(g_sf1Waves, 20)
-
-// Hàm thêm swing point (được gọi từ labelMn)
-g_add_swing_point(int barIdx, float val) =>
-    if barstate.isconfirmed
-        array.push(g_swingBars, barIdx)
-        array.push(g_swingVals, val)
-        while array.size(g_swingBars) > 50
-            array.shift(g_swingBars)
-            array.shift(g_swingVals)
-        f_draw_gann_waves()
-
-// Vẽ CHoCH trên sóng Gann
-if showChoChF1GannML and array.size(g_f1Waves) >= 2
-    GannWave w1 = array.get(g_f1Waves, array.size(g_f1Waves)-2)
-    GannWave w2 = array.get(g_f1Waves, array.size(g_f1Waves)-1)
-    bool isChoCh = (w2.isUp and w2.startVal < w1.endVal and w2.endVal > w1.endVal) or (not w2.isUp and w2.startVal > w1.endVal and w2.endVal < w1.endVal)
-    if isChoCh
-        line.new(w2.startBar, w2.startVal, time, w2.startVal, color=colorF1GannML, style=line.style_dotted)
-if showChoChSF1GannML and array.size(g_sf1Waves) >= 2
-    GannWave s1 = array.get(g_sf1Waves, array.size(g_sf1Waves)-2)
-    GannWave s2 = array.get(g_sf1Waves, array.size(g_sf1Waves)-1)
-    bool isChoChSF = (s2.isUp and s2.startVal < s1.endVal and s2.endVal > s1.endVal) or (not s2.isUp and s2.startVal > s1.endVal and s2.endVal < s1.endVal)
-    if isChoChSF
-        line.new(s2.startBar, s2.startVal, time, s2.startVal, color=colorF1GannML, style=line.style_dashed)
-
-// =========================== KẾT THÚC PHẦN THAY THẾ ===========================
-
-// end region Gann wave
-
-
-// --------------------------------------  asian session range
-
-groupAsianSessionRange = "Asian Session Range"
-// show_session = input(defval=true, title='Show Session', group=groupAsianSessionRange, inline="session1")
-
-// //Seasonal Adjustment Input
-// season = input.string(defval='Winter/Spring', options=['Winter/Spring', 'Summer/Fall'], title='US Season', group=groupAsianSessionRange, inline="session1")
-
-//Session Display Toggles
-show_asia = input(defval=true, title='Asian Session', group=groupAsianSessionRange, inline= 'asia1')
-asia_color = input.color(color.rgb(186, 138, 68, 34), 'Color', group=groupAsianSessionRange, inline = "asia1")
-show_50_asian = input(defval=false, title='Asian 50%', group=groupAsianSessionRange, inline= 'asia1')
-
-show_lon = input(defval=true, title='London Session', group=groupAsianSessionRange, inline= 'lon1')
-lon_color = input.color(color.rgb(38, 166, 168, 34), 'Color', group=groupAsianSessionRange, inline = "lon1")
-show_50_london = input(defval=false, title='London 50%', group=groupAsianSessionRange, inline = "lon1")
-
-show_usa = input(defval=true, title='US Session', group=groupAsianSessionRange, inline= 'usa1')
-usa_color = input.color(color.rgb(186, 86, 186, 34), 'Color', group=groupAsianSessionRange, inline = "usa1")
-show_50_usa = input(defval=false, title='US 50%', group=groupAsianSessionRange, inline = "usa1")
-
-//Pip Range Display Toggle
-show_pip_range = input(defval=false, title='Show Pip Ranges', group=groupAsianSessionRange)
-show_name_range = input(defval=false, title='Show Session Name', group=groupAsianSessionRange)
-
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-//USE THIS SECTION TO EDIT BOX AND LABEL COLORS
-
-
-//asia_color = #0f45b0  //color.black
-//lon_color = #890000  //color.black
-//usa_color = #009f03  //color.black
-
-
-//You can change the colors by either using the built in color variables:
-//color.aqua, color.black, color.blue, color.fuchsia, color.gray, color.green, color.lime, color.maroon, color.navy, color.olive, color.orange, color.purple, color.red, color.silver, color.teal, color.white, color.yellow
-
-
-//Alternatively, you can select a hex code for any color you want.
-//There are a number of online resources to find hex codes. My personal favorite is https://www.color-hex.com/color-wheel/
-
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-//-----------------------------------------------------------------------------------------------------------------------------------------------------------------
-//Definitions
-//-----------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-//Sessions
-// t_asia = season == 'Winter/Spring' ? time(timeframe.period, '1800-0300:23456') : time(timeframe.period, '1900-0200:23456')
-// t_lon = time(timeframe.period, '0300-0700:23456')
-// t_usa = time(timeframe.period, '0800-1800:23456')
-
-// đông xuân : 6h - 14h ; 15h - 19h; 20h - 4h --- Hè thu: 6h - 13h; 14h - 18h; 19h - 3h 
-t_asia = season == 'Winter/Spring'? time(timeframe.period, '1800-0200:23456') : time(timeframe.period, '1900-0200:23456')
-t_lon = season == 'Winter/Spring' ? time(timeframe.period, '0400-0800:23456') : time(timeframe.period, '0300-0700:23456')
-t_usa = season == 'Winter/Spring' ? time(timeframe.period, '0800-1600:23456') : time(timeframe.period, '0800-1700:23456')
-
-
-//Function to detect if time is in session
-time_in_range(sess) =>
-    not na(sess) ? 1 : 0
-
-
-//Active Session Conditions
-asia_session_active1 = show_asia ? time_in_range(t_asia) == 1 ? 1 : 0 : na
-lon_session_active1 = show_lon ? time_in_range(t_lon) == 1 ? 1 : 0 : na
-usa_session_active1 = show_usa ? time_in_range(t_usa) == 1 ? 1 : 0 : na
-
-//Active session
-asia_session_active = show_session ? asia_session_active1 : na
-lon_session_active = show_session ? lon_session_active1 : na
-usa_session_active = show_session ? usa_session_active1 : na 
-
-//Session Starting Points
-asia_start = asia_session_active[1] == 0 and asia_session_active == 1 ? 1 : 0
-lon_start = lon_session_active[1] == 0 and lon_session_active == 1 ? 1 : 0
-usa_start = usa_session_active[1] == 0 and usa_session_active == 1 ? 1 : 0
-
-
-//Session Ending Points
-asia_end = asia_session_active[1] == 1 and asia_session_active == 0 ? 1 : 0
-lon_end = lon_session_active[1] == 1 and lon_session_active == 0 ? 1 : 0
-usa_end = usa_session_active[1] == 1 and usa_session_active == 0 ? 1 : 0
-
-
-//Session High & Low Function
-sess_hh_ll(session_active, start) =>
-    var hh = high
-    var ll = low
-    if session_active == 1
-        if high > hh or start
-            hh := high
-            hh
-        if low < ll or start
-            ll := low
-            ll
-    [hh, ll]
-
-
-//Session Highs & Lows
-[asia_h, asia_l] = sess_hh_ll(asia_session_active, asia_start)
-[lon_h, lon_l] = sess_hh_ll(lon_session_active, lon_start)
-[usa_h, usa_l] = sess_hh_ll(usa_session_active, usa_start)
-
-
-//Session Colors
-// asia_line_color = color.new(asia_color, 62)
-// lon_line_color = color.new(lon_color, 62)
-// usa_line_color = color.new(usa_color, 62)
-asia_line_color = asia_color
-lon_line_color = lon_color
-usa_line_color = usa_color
-
-
-//Session Box Drawing Function
-draw_session_box(session_active, start, end, h, l, line_color, show_50, session_name) =>
-    bars = ta.barssince(start)
-    var line start_line_dev = na
-    var line end_line_dev = na
-    var line high_line_dev = na
-    var line low_line_dev = na
-    var line fifty_line_dev = na
-    var line start_line = na
-    var line end_line = na
-    var line high_line = na
-    var line low_line = na
-    var line fifty_line = na
-    var label name_label = na
-    var sessionLineStyle = line.style_dotted
-    if session_active
-        line.delete(start_line_dev)
-        line.delete(end_line_dev)
-        line.delete(high_line_dev)
-        line.delete(low_line_dev)
-        line.delete(fifty_line_dev)
-        label.delete(name_label)
-        start_line_dev := line.new(x1=bar_index[bars], y1=h, x2=bar_index[bars], y2=l, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        end_line_dev := line.new(x1=bar_index, y1=h, x2=bar_index, y2=l, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        high_line_dev := line.new(x1=bar_index[bars], y1=h, x2=bar_index, y2=h, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        low_line_dev := line.new(x1=bar_index[bars], y1=l, x2=bar_index, y2=l, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        if show_name_range
-            name_label := label.new(x=bar_index[bars / 2], y=h, text= session_name, xloc=xloc.bar_index, yloc=yloc.price, color=line_color, style=label.style_label_down, textcolor=color.white, size=size.auto)
-        if show_50
-            fifty_line_dev := line.new(x1=bar_index[bars], y1=l + (h - l) / 2, x2=bar_index, y2=l + (h - l) / 2, xloc=xloc.bar_index, color=line_color, width=1)
-            fifty_line_dev
-    if end
-        line.delete(start_line_dev)
-        line.delete(end_line_dev)
-        line.delete(high_line_dev)
-        line.delete(low_line_dev)
-        line.delete(fifty_line_dev)
-        label.delete(name_label)
-        start_line := line.new(x1=bar_index[bars], y1=h, x2=bar_index[bars], y2=l, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        end_line := line.new(x1=bar_index, y1=h, x2=bar_index, y2=l, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        high_line := line.new(x1=bar_index[bars], y1=h, x2=bar_index, y2=h, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        low_line := line.new(x1=bar_index[bars], y1=l, x2=bar_index, y2=l, xloc=xloc.bar_index, color=line_color, style= sessionLineStyle, width=1)
-        if show_name_range
-            name_label := label.new(x=bar_index[bars / 2], y=h, text= session_name, xloc=xloc.bar_index, yloc=yloc.price, color=line_color, style=label.style_label_down, textcolor=color.white, size=size.auto)
-        if show_50
-            fifty_line := line.new(x1=bar_index[bars], y1=l + (h - l) / 2, x2=bar_index, y2=l + (h - l) / 2, xloc=xloc.bar_index, color=line_color, width=1)
-            fifty_line
-
-
-//Session Label Printing Function
-print_session_label(session_active, h, l, start, end, label_color) =>
-    bars = ta.barssince(start)
-    var label range_label_dev = na
-    var label range_label = na
-    if session_active
-        label.delete(range_label_dev)
-        range_label_dev := label.new(x=bar_index[bars / 2], y=l, text='R = ' + str.tostring((h - l) * 10000), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), style=label.style_label_up, textcolor=label_color, size=size.normal)
-        range_label_dev
-    if end
-        label.delete(range_label_dev)
-        range_label := label.new(x=bar_index[bars / 2], y=l, text='R = ' + str.tostring((h - l) * 10000), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), style=label.style_label_up, textcolor=label_color, size=size.normal)
-        range_label
-
-
-//-----------------------------------------------------------------------------------------------------------------------------------------------------------------
-//Outputs
-//-----------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
-//Session Range Boxes
-draw_session_box(asia_session_active, asia_start, asia_end, asia_h, asia_l, asia_line_color, show_50_asian,'Tokyo')
-draw_session_box(lon_session_active, lon_start, lon_end, lon_h, lon_l, lon_line_color, show_50_london,'London')
-draw_session_box(usa_session_active, usa_start, usa_end, usa_h, usa_l, usa_line_color, show_50_usa,'New York')
-
-
-//Session Range Labels
-if show_pip_range
-    print_session_label(asia_session_active, asia_h, asia_l, asia_start, asia_end, asia_line_color)
-    print_session_label(lon_session_active, lon_h, lon_l, lon_start, lon_end, lon_line_color)
-    print_session_label(usa_session_active, usa_h, usa_l, usa_start, usa_end, usa_line_color)
-
-// --------------------- end asian session range
-
-
-///ema///
-EMA = "EMA Setting"
-showEma = input.bool(false, "Show Ema", group = EMA, inline = "ema0")
-len1 = input.int(18, minval=1, title="EMA1 Length", group=EMA, inline = "ema1") 
-showEma1 = input.bool(true, "Show ema1", group = EMA, inline = "ema1")
-len2= input.int(21, minval=1, title="EMA2 Length", group=EMA, inline = "ema2")
-showEma2 = input.bool(false, "Show ema2", group = EMA, inline = "ema2")
-len3 = input.int(89, minval=1, title="EMA3 Length", group=EMA, inline = "ema3")
-showEma3 = input.bool(false, "Show ema3", group = EMA, inline = "ema3")
-len4 = input.int(200, minval=1, title="EMA4 Length", group=EMA, inline = "ema4")
-showEma4 = input.bool(true, "Show ema4", group = EMA, inline = "ema4")
-src = close
-ema1 = ta.ema(src, len1) //18
-ema2 = ta.ema(close,len2) //21
-ema3 = ta.ema(close,len3) //89
-ema4 = ta.ema (close,len4)//200
-up = ema1 > ema1[1]
-down = ema1 < ema1[1]
-mycolor = up ? #3dc507 : down ? #b91002 : color.blue
-plot(showEma and showEma1? ema1: na, title="EMA-OTL", color=mycolor, linewidth=1)    
-plot(showEma and showEma2? ema2: na, title="EMA-OTL", color=color.rgb(137, 10, 141, 14), linewidth=1,editable = false)
-plot(showEma and showEma3? ema3: na, title="EMA-OTL", color=color.rgb(16, 36, 116, 14), linewidth=1,editable = false)
-plot(showEma and showEma4? ema4: na, title="EMA-OTL", color=color.rgb(216, 83, 16, 14), linewidth=1,editable = false)
-table_color_up = color.new(#00a7bc,70)
-table_color_down = color.new(#b91002,70)
-
-// //vẽ bảng ema + rsi//
-// t_otl = table.new(position = position.bottom_right, columns = 5, rows = 9, bgcolor = #fde9c9)
-// table.cell(t_otl, 0, 0, "Time",text_size = size.small)
-// table.cell(t_otl, 1, 0, "EMA",text_size = size.small)
-// table.cell(t_otl, 0, 1, "5m",text_size = size.small)
-// table.cell(t_otl, 0, 2, "15m",text_size = size.small)
-// table.cell(t_otl, 0, 3, "4h",text_size = size.small)
-// table.cell(t_otl, 0, 4, "1d",text_size = size.small)
-
-
-
-// // tính toán giá EMA của các khung thời gian khác nhau
-// ema5 = request.security(syminfo.tickerid, "5", ta.ema(src, len))
-// ema15 = request.security(syminfo.tickerid, "15", ta.ema(src, len))
-// ema4h = request.security(syminfo.tickerid, "240", ta.ema(src, len))
-// ema1d = request.security(syminfo.tickerid, "D", ta.ema(src, len))
-
-// //tô màu cho bảng chứa EMA
-// ema5_color = ema5 < close ? table_color_up : table_color_down
-// ema15_color = ema15 < close ? table_color_up :table_color_down
-// ema4h_color = ema4h < close ? table_color_up : table_color_down
-// ema1d_color = ema1d < close ? table_color_up : table_color_down
-// //tính toán ema 123_5
-// //ema5_1 = request.security(syminfo.tickerid, "5", ta.ema(close, len1))
-// //ema5_2 = request.security(syminfo.tickerid, "5", ta.ema(close, len2))
-// //ema5_3 = request.security(syminfo.tickerid, "5", ta.ema(close, len3))
-// //trend_ema5_color = (ema5_1 > ema5_2 and ema5_2 > ema5_3) ? color.green : (ema5_1 > ema5_2 and ema5_2 < ema5_3)? color.new(color.green,70) : (ema5_1 < ema5_2 and ema5_2 < ema5_3) ? color.red : (ema5_1 < ema5_2 and ema5_2 > ema5_3) ? color.new(color.red,70) : color.orange
-// //tính toán ema 123_15
-// ema15_1 = request.security(syminfo.tickerid, "15", ta.ema(close, len1))
-// ema15_2 = request.security(syminfo.tickerid, "15", ta.ema(close, len2))
-// ema15_3 = request.security(syminfo.tickerid, "15", ta.ema(close, len3))
-// trend_ema15_color = (ema15_1 > ema15_2 and ema15_2 > ema15_3) ? color.green : (ema15_1 > ema15_2 and ema15_2 < ema15_3)? color.new(color.green,70) : (ema15_1 < ema15_2 and ema15_2 < ema15_3) ? color.red : (ema15_1 < ema15_2 and ema15_2 > ema15_3) ? color.new(color.red,70) : color.orange
-// //tính toán ema 123_4h
-// ema4h_1 = request.security(syminfo.tickerid, "240", ta.ema(close, len1))
-// ema4h_2 = request.security(syminfo.tickerid, "240", ta.ema(close, len2))
-// ema4h_3 = request.security(syminfo.tickerid, "240", ta.ema(close, len3))
-// trend_ema4h_color = (ema4h_1 > ema4h_2 and ema4h_2 > ema4h_3) ? color.green : (ema4h_1 > ema4h_2 and ema4h_2 < ema4h_3)? color.new(color.green,70) : (ema4h_1 < ema4h_2 and ema4h_2 < ema4h_3) ? color.red : (ema4h_1 < ema4h_2 and ema4h_2 > ema4h_3) ? color.new(color.red,70) : color.orange
-// // tính toán RSI của các khung thời gian khác nhau
-// rsi5 = request.security(syminfo.tickerid, "5", ta.rsi(src, 14))
-// rsi15 = request.security(syminfo.tickerid, "15", ta.rsi(src, 14))
-// rsi4h = request.security(syminfo.tickerid, "240", ta.rsi(src, 14))
-// rsi1d = request.security(syminfo.tickerid, "D", ta.rsi(src, 14))
-
-// //tô màu cho bảng chứa RSI
-// rsi5_color = rsi5 > 70 ? table_color_down : rsi5 < 30 ? table_color_up : color.orange
-// rsi15_color = rsi15 > 70 ? table_color_down : rsi15 < 30 ? table_color_up : color.orange
-// rsi4h_color = rsi4h > 70 ? table_color_down : rsi4h < 30 ? table_color_up : color.orange
-// rsi1d_color = rsi1d > 70 ? table_color_down : rsi1d < 30 ? table_color_up : color.orange
-
-// //tính toán % thay đổi 1d, 7d, 30d
-//  // Lấy giá trị giá đóng cửa của các ngày trước đó
-// yesterday_close = request.security(syminfo.tickerid, "D", close[1])
-// last_week_close = request.security(syminfo.tickerid, "W", close[1])
-// last_month_close = request.security(syminfo.tickerid, "M", close[1])
-//  // Tính toán phần trăm thay đổi giá so với các ngày trước đó
-// day_change = math.round((close / yesterday_close - 1) * 100,1)
-// week_change = math.round((close / last_week_close - 1) * 100,1)
-// month_change = math.round((close / last_month_close - 1) * 100,1)
-//  //tô màu cho bảng chứa % thay đổi
-// day_change_color = day_change < 0 ? table_color_down : table_color_up
-// weak_change_color = week_change < 0 ? table_color_down : table_color_up
-// month_change_color = month_change < 0 ? table_color_down : table_color_up
-// // tính toán btc.d usdt.d dxy
-// btc_d = request.security("CRYPTOCAP:BTC.D", timeframe.period, close)
-// usdt_d = request.security("CRYPTOCAP:USDT.D", timeframe.period, close)
-// dxy = request.security("TVC:DXY", timeframe.period, close)
-// yesterday_btc_d = request.security("CRYPTOCAP:BTC.D", timeframe.period, close[1])
-// yesterday_usdt_d = request.security("CRYPTOCAP:USDT.D", timeframe.period, close[1])
-// yesterday_dxy = request.security("TVC:DXY", timeframe.period, close[1])
-// btc_d_color = btc_d < yesterday_btc_d ? table_color_down : table_color_up //too mau
-// usdt_d_color = usdt_d < yesterday_usdt_d ? table_color_down : table_color_up
-// dxy_color = dxy < yesterday_dxy ? table_color_down : table_color_up
-// // điền giá EMA vào bảng
-// table.cell(t_otl, 1, 1, str.tostring(math.round(ema5, 3)), bgcolor = ema5_color,text_size = size.small)
-// table.cell(t_otl, 1, 2, str.tostring(math.round(ema15, 3)), bgcolor = ema15_color,text_size = size.small)
-// table.cell(t_otl, 1, 3, str.tostring(math.round(ema4h, 3)), bgcolor = ema4h_color,text_size = size.small)
-// table.cell(t_otl, 1, 4, str.tostring(math.round(ema1d, 3)), bgcolor = ema1d_color,text_size = size.small)
-// // điền rsi vào bảng
-// show_info_2 = input.bool(title = "Show % RSI",defval = true,group = "Table Setting")
-// if show_info_2
-//  table.cell(t_otl, 2, 0, "RSI",text_size = size.small)
-//  table.cell(t_otl, 2, 1, str.tostring(math.round(rsi5,0)), bgcolor = rsi5_color,text_size = size.small)
-//  table.cell(t_otl, 2, 2, str.tostring(math.round(rsi15,0)), bgcolor = rsi15_color,text_size = size.small)
-//  table.cell(t_otl, 2, 3, str.tostring(math.round(rsi4h,0)), bgcolor = rsi4h_color,text_size = size.small)
-//  table.cell(t_otl, 2, 4, str.tostring(math.round(rsi1d,0)), bgcolor = rsi1d_color,text_size = size.small)
-// // điển % change vào bảng
-// show_info_1 = input.bool(title = "Show % Change 1d, 7d, 30d",defval = true,group = "Table Setting")
-// if show_info_1
-//  table.cell(t_otl,0,5,"%",text_size = size.small)
-//  table.cell(t_otl,1,5,"1d",text_size = size.small)
-//  table.cell(t_otl,2,5,"7d",text_size = size.small)
-//  table.cell(t_otl,3,5,"30d",text_size = size.small)
-//  table.cell(t_otl, 1, 6, str.tostring(day_change, "#.##") + "%",bgcolor= day_change_color,text_size = size.small)
-//  table.cell(t_otl, 2, 6, str.tostring(week_change, "#.##") + "%",bgcolor = weak_change_color,text_size = size.small)
-//  table.cell(t_otl, 3, 6, str.tostring(month_change,"#.##") + "%", bgcolor = month_change_color,text_size = size.small)
-// //điện btc.d usdt.d dxy vào bảng
-// Table_Info = "Table Setting"
-// show_info = input.bool(title = "Show BTC.D, USSDT, DXY",defval = true,group = "Table Setting")
-// if show_info
-//  table.cell(t_otl,0,7,"#",text_size = size.small)
-//  table.cell(t_otl,1,7,"BTC.D",text_size = size.small)
-//  table.cell(t_otl,2,7,"USDT.D",text_size = size.small)
-//  table.cell(t_otl,3,7,"DXY",text_size = size.small)
-//  table.cell(t_otl, 1, 8, str.tostring(btc_d, "#.##") + "%",bgcolor= btc_d_color,text_size = size.small)
-//  table.cell(t_otl, 2, 8, str.tostring(usdt_d, "#.##") + "%",bgcolor = usdt_d_color,text_size = size.small)
-//  table.cell(t_otl, 3, 8, str.tostring(dxy,"#.##") + "%", bgcolor = dxy_color,text_size = size.small)
-// //điền trend ema vào bảng
-// show_info_3 = input.bool(title = "Show Trend",defval = true,group = "Table Setting")
-// if show_info_3
-//  table.cell(t_otl,3,0,"Trend",text_size = size.small)
-//  //table.cell(t_otl,3,1,"",bgcolor = trend_ema5_color)
-//  table.cell(t_otl,3,2,"",bgcolor = trend_ema15_color)
-//  table.cell(t_otl,3,3,"",bgcolor = trend_ema4h_color)
-
-// //đánh dấu volume với các osb + nến bulish bearish
-// //indicator("Color Ultra Volume Background", shorttitle = "UV",overlay=true, max_boxes_count=500, max_labels_count=500, max_lines_count=500, max_bars_back=1000)
-// UltraVol = "Ultra volume background"
-// colorultravol = input.color(color.new(color.purple,50),"Color UltraVol",group = UltraVol)
-
-// //Công thức//
-// lengthVolumeMA =        input.int(18,minval=1,title="Length of MA applied on Volume",group = UltraVol)
-// ratioUltraVolume =      input.float(1.25,minval=1,title="Ultra High Volume Ratio", group = UltraVol)
-// float volumeMA  = 0
-// volumeMA := nz(volumeMA[1]) + (volume-nz(volumeMA[1])) / lengthVolumeMA
-// ultraHighVolumeMin   = volumeMA * ratioUltraVolume
-// volUltraHigh        = volume >= ultraHighVolumeMin? true : false
-// // Màu volume
-// color_cande_up_down = input.color(color.new(color.purple,50),"Color UltraVol",group = OSB_up_down)
-
-// Candle_body = input.float(0.5, 'Height of Engulfing candle body (%)', group = OSB_up_down)
-// //scan nến osb-eng - mera mera//
-// osb_up = high > high[1] and low < low[1] and close > close[1]
-// osb_down = high > high[1] and low < low[1] and close < close[1]
-// eng_up = open >= close[1] and close > high[1] and (close - open) >= Candle_body*(high - low)
-// eng_down = open <= close[1] and close < low[1] and (open - close) >= Candle_body*(high - low)
-// mm_up = osb_up and close[2] > close[3] and close[1] > close[2]
-// mm_down = osb_down and close[2] < close[3] and close[1] < close[2]
-// cande_up =  close > close[1]
-// cande_down =  close < close[1]
-
-// //tô màu nến//
-// barColorOTL = "-OTL"
-// colorOSB_up = input.color(#04a4fa,'colorOSB_up',inline = "Up Outside Bar",group = OSB_up_down)
-// colorOSB_down = input.color(#be38b8,'colorOSB_dowwn',inline = "Down Outside Bar",group = OSB_up_down)
-// // barcolor(osb_up ? colorOSB_up : na, title="Up Outside Bar" + barColorOTL)
-// // barcolor(osb_down ? colorOSB_down : na, title="Down Outside Bar" + barColorOTL)
-// coloreng_up = input.color(#0e8d1f,'coloreng_up',inline = "Bullish Bar",group = OSB_up_down)
-// coloreng_down = input.color(#b32215,'coloreng_dowwn',inline = "Bearlish Bar",group = OSB_up_down)
-// // barcolor(eng_up ? coloreng_up : na, title="Bullish Bar" + barColorOTL)
-// // barcolor(eng_down ? coloreng_down : na, title="Bearlish Bar" + barColorOTL)
-
-// alertEmaCandleOTL = input.bool(defval = false, title = 'Alerts Candle Crossing EMA', group = OSB_up_down, inline = 'ema0')
-// alert_UpDown_Bar_CandleOTL = input.bool(defval = false, title = 'Up/Down Bar Crossing EMA', group = OSB_up_down, inline = 'ema1')
-// alert_SCOB_Bar_CandleOTL = input.bool(defval = true, title = 'SCOB Bar Crossing EMA', group = OSB_up_down, inline = 'ema1')
-// alert_MM_Bar_CandleOTL = input.bool(defval = true, title = 'Mera Mera Bar Crossing EMA', group = OSB_up_down, inline = 'ema1')
-
-// //đánh dấu vol - mera mera
-// shape_markCandleOTL = shape.diamond
-// shape_markCandleNormal_OTL = shape.circle
-// shape_markMMCandle_OTL = shape.square
-// size_markCandleOTL = size.auto 
-// plotshape(volUltraHigh and cande_up,"Candle_UltraVol_up_shape",style = shape_markCandleNormal_OTL,location = location.belowbar,color = coloreng_up,size = size_markCandleOTL)
-// plotshape(volUltraHigh and cande_down,"Candle_UltraVol_down_shape",style = shape_markCandleNormal_OTL,location = location.abovebar,color = coloreng_down,size = size_markCandleOTL)
-// plotshape(volUltraHigh and osb_up,"Up Outside Bar+ Vol",style = shape_markCandleOTL,location = location.belowbar,color = color_cande_up_down,size = size_markCandleOTL)
-// plotshape(volUltraHigh and osb_down,"Down Outside Bar+ Vol",style = shape_markCandleOTL,location = location.abovebar,color = color_cande_up_down,size = size_markCandleOTL)
-// plotshape(volUltraHigh and eng_up,"Bullish Bar + Vol",style = shape_markCandleOTL,location = location.belowbar,color = color_cande_up_down,size = size_markCandleOTL)
-// plotshape(volUltraHigh and eng_down,"Bearlish Bar+ Vol",style = shape_markCandleOTL,location = location.abovebar,color = color_cande_up_down,size = size_markCandleOTL)
-// plotshape(mm_up ? high[1] : na, style=shape_markMMCandle_OTL, location=location.belowbar, color=#0ba4f9,title = "Mera UP",size = size_markCandleOTL)
-// plotshape(mm_down ? low[1] : na, style=shape_markMMCandle_OTL, location=location.abovebar, color=#fd1700, title = "Mera Down", size = size_markCandleOTL)
-
-// //cảnh báo khi xuất hiện nến/
-// close_osb_up = close
-// close_osb_down = close
-// close_eng_up = close
-// close_eng_down = close
-// close_mm_up = close
-// close_mm_down = close
-// time_h4 = request.security(syminfo.tickerid, "240",close)
-// time_D1 = request.security(syminfo.tickerid, "D",close)
-// var current_tf_otl = timeframe.period
-
-// if (osb_up and barstate.isconfirmed and alertEmaCandleOTL)
-//     if (close_osb_up > ema)
-//         if alert_SCOB_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => OSB_UP: Above Ema: " + str.tostring(close_osb_up))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => OSB_UP + Volume: Above Ema: " + str.tostring(close_osb_up))
-//     else if (close_osb_up < ema)    
-//         if alert_SCOB_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => OSB_UP: Below Ema: " + str.tostring(close_osb_up))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => OSB_UP + Volume: Below Ema: " + str.tostring(close_osb_up))
-
-// if (osb_down and barstate.isconfirmed and alertEmaCandleOTL)
-//     if (close_osb_down > ema)
-//         if alert_SCOB_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => OSB_DOWN: Above Ema: " + str.tostring(close_osb_down))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => OSB_DOWN + Volume: Above Ema: " + str.tostring(close_osb_down))
-//     else if (close_osb_down < ema)
-//         if alert_SCOB_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => OSB_DOWN: Below Ema: " + str.tostring(close_osb_down))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => OSB_DOWN + Volume: Below Ema: " + str.tostring(close_osb_down))
-
-
-// if (eng_up and barstate.isconfirmed and alertEmaCandleOTL)
-//     if (close_eng_up > ema)
-//         if alert_UpDown_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Bar_UP: Above Ema: " + str.tostring(close_eng_up))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Bar_UP + Volume: Above Ema: " + str.tostring(close_eng_up))
-//     else if (close_eng_up < ema)
-//         if alert_UpDown_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Bar_UP: Below Ema: " + str.tostring(close_eng_up))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Bar_UP + Volume: Below Ema: " + str.tostring(close_eng_up))
-
-
-// if (eng_down and barstate.isconfirmed and alertEmaCandleOTL)
-//     if (close_eng_down > ema)
-//         if alert_UpDown_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Bar_DOWN: Above Ema: " + str.tostring(close_eng_down))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Bar_DOWN + Volume: Above Ema: " + str.tostring(close_eng_down))
-//     else if (close_eng_down < ema)
-//         if alert_UpDown_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Bar_DOWN: Below Ema: " + str.tostring(close_eng_down))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Bar_DOWN + Volume: Below Ema: " + str.tostring(close_eng_down))
-
-// if (mm_up and barstate.isconfirmed and alertEmaCandleOTL)
-//     if (close_mm_up > ema)
-//         if alert_MM_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Mera_UP: Above Ema: " + str.tostring(close_mm_up))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Mera_UP + Volume: Above Ema: " + str.tostring(close_mm_up))
-//     else if (close_mm_up < ema)
-//         if alert_MM_Bar_CandleOTL   
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Mera_UP: Below Ema: " + str.tostring(close_mm_up))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Mera_UP + Volume: Below Ema: " + str.tostring(close_mm_up))
-
-// if (mm_down and barstate.isconfirmed and alertEmaCandleOTL)
-//     if (close_mm_down > ema)
-//         if alert_MM_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Mera_DOWN: Above Ema: " + str.tostring(close_mm_down))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Mera_DOWN + Volume: Above Ema: " + str.tostring(close_mm_down))
-//     else if (close_mm_down < ema)
-//         if alert_MM_Bar_CandleOTL
-//             alert(syminfo.ticker + " : " + timeframe.period + " => Mera_DOWN: Below Ema: " + str.tostring(close_mm_down))
-//             if volUltraHigh
-//                 alert(syminfo.ticker + " : " + timeframe.period + " => Mera_DOWN + Volume: Below Ema: " + str.tostring(close_mm_down))
-
-// //@version=5
-// //indicator("Congestion Zone", overlay=true)
-
-// Congestion_Zone = "Congestion_Zone"
-// Show_CZ = input.bool(true, title="On/off Congestion Zone", group="Congestion_Zone")
-// Show_Alert_CZ = input.bool(false, title="On/off Alert", group="Congestion_Zone")
-// minbar = input(title="Minimum Bars in Zone", defval=5, group="Congestion_Zone", inline="Box",tooltip = "Số lượng nến tối thiểu để có 1 vùng CZ")
-// border_width = input.int(title="CZ boder width", defval=1, inline="Box1", group="Congestion_Zone", step=1,tooltip = "Viền CZ")
-// max_boxes = input.int(title="Max CZ", defval=68, group="Congestion_Zone", minval=1,tooltip = "Số vùng box tối đa muốn hiển thị để tránh rối mắt")
-
-// boxcolor_basic = input.color(title="CZ Color Basic", defval=color.new(color.orange, 80), group="Congestion_Zone",tooltip = "Nến thoát khỏi box không có xu hướng rõ ràng")
-// boxcolor_up = input.color(title="CZ Color Up", defval=color.new(color.green, 80), group="Congestion_Zone",tooltip = "Nến thoát khỏi box có giá đóng cửa > vùng CZ")
-// boxcolor_down = input.color(title="CZ Color Dowwn", defval=color.new(color.red, 80), group="Congestion_Zone",tooltip = "Nến thoát khỏi box có đóng cửa < vùng CZ")
-
-// var boxopen = array.new_float()
-// var boxclose = array.new_float()
-// var boxes = array.new_box()
-
-// congestion_condition = close >= low[1] and close <= high[1] and open >= low[1] and open <= high[1]
-
-// if congestion_condition and Show_CZ
-//     array.push(boxopen, open > close ? open : close)
-//     array.push(boxclose, open > close ? close : open)
-// else if array.size(boxopen) < minbar
-//     array.clear(boxopen)
-//     array.clear(boxclose)
-
-// if not congestion_condition and array.size(boxopen) >= minbar and Show_CZ
-//     box_max = array.max(boxopen)
-//     box_min = array.min(boxclose)
-//     box_color = close >= box_max ? boxcolor_up : close <= box_min ? boxcolor_down : boxcolor_basic
-//     if Show_Alert_CZ
-//         if box_color == boxcolor_basic
-//             str = "CZ basic" + (getVolume() ? ULTRAVOLUME : '')
-//             alertBarPattern('na',str,true)
-//         else if box_color == boxcolor_up
-//             str = "CZ UP ⇑" + (getVolume() ? ULTRAVOLUME: '')
-//             alertBarPattern('bull',str,true)
-//         else if box_color == boxcolor_down
-//             str = "CZ DOWN ⇓" + (getVolume() ? ULTRAVOLUME: '')
-//             alertBarPattern('bear',str,true)
-// // Determine box color based on last candle
-//     new_box = box.new(bar_index - array.size(boxopen), box_max, bar_index - 1, box_min, bgcolor=box_color, border_width=border_width,border_color = box_color)
-//     array.push(boxes, new_box)
-//     array.clear(boxopen)
-//     array.clear(boxclose)
-
-// //Remove old boxes if limit is reached
-// while array.size(boxes) > max_boxes
-//     box.delete(array.shift(boxes))
-
-// -----------------------------------------------------------------------------------------------------------------END OTL -----------------------------------------------------------------------------------------------
-
-
-// // Daily Open price
-// daily_time  = request.security(syminfo.tickerid, 'D', time,  lookahead=barmerge.lookahead_on)
-// daily_open  = request.security(syminfo.tickerid, 'D', open,  lookahead=barmerge.lookahead_on)
-// daily_close = request.security(syminfo.tickerid, 'D', close, lookahead=barmerge.lookahead_on)
-
-// var dailyopen    = input(defval=true, title='Show Daily Open', group = DefaultStructSetting, inline = "sShowLine")
-// var extend_right = input.int(18, title="",  group=DefaultStructSetting, inline = "sShowLine")
-// var show_open    = dailyopen and timeframe.isintraday and timeframe.multiplier <= 240
-
-// DOcolor        = close >= daily_open
-// daily_color    = color.purple
-// rightbar(bars) =>
-//     time_close + (time - time[1]) * bars
-
-// if barstate.islast
-//     if show_open and DOcolor and not barstate.isconfirmed and barstate.isrealtime
-//         var open_line  = line.new(x1=daily_time, x2=rightbar(extend_right), y1=daily_open, y2=daily_open, color = daily_color, width=1, xloc = xloc.bar_time)
-//         var open_label = label.new(x=rightbar(extend_right), y=daily_open, text='Open ' + str.tostring(daily_open), style = label.style_label_left, color = transp,textcolor = daily_color, size = size.small, xloc = xloc.bar_time)
-//         line.set_x1(open_line, daily_time)
-//         line.set_x2(open_line, rightbar(extend_right))
-//         line.set_y1(open_line, daily_open)
-//         line.set_y2(open_line, daily_open)
-//         label.set_x(open_label, rightbar(extend_right))
-//         label.set_y(open_label, daily_open)
+// --- INPUTS ---
+DefaultGannMLSetting = "Cấu hình Sóng F1"
+showF1GannML        = input.bool(true,  "Hiển thị F1 (Dotted)", group = DefaultGannMLSetting, inline = "f1")
+showSF1GannML       = input.bool(true,  "Hiển thị S-F1 (Solid)", group = DefaultGannMLSetting, inline = "f1")
+colorF1GannML       = input.color(#2c2c2c, "", group = DefaultGannMLSetting, inline = "f1")
+showChoChF1GannML   = input.bool(true,  "CHoCH F1", group = DefaultGannMLSetting, inline = "choch")
+showChoChSF1GannML  = input.bool(true,  "CHoCH S-F1", group = DefaultGannMLSetting, inline = "choch")
+
+// --- FUNCTIONS ---
+alertGann(string str) =>
+    alert(syminfo.ticker + ":" + timeframe.period + "m => " + str)
+
+// Tính toán sóng Gann cơ bản
+f_CalculateFn1(_pointX, _pointY, arrayXn, arrayYn, arrayXFn1, arrayYFn1) =>
+    int _resultdraw = 0
+    if((array.get(arrayYFn1,0) >= array.get(arrayYFn1,1) and array.get(arrayYn,0) < array.get(arrayYFn1,1)) or (array.get(arrayYFn1,0) <= array.get(arrayYFn1,1) and array.get(arrayYn,0) > array.get(arrayYFn1,1)))
+        array.unshift(arrayXFn1,_pointX), array.unshift(arrayYFn1,_pointY), _resultdraw := 1
+    else if(array.get(arrayYFn1,0) >= array.get(arrayYFn1,1) and (array.get(arrayYn,0) < array.get(arrayYn,1) and array.get(arrayYn,0) < array.get(arrayYn,2) and array.get(arrayYn,1) < array.get(arrayYn,3)) and array.get(arrayYn,2) < array.get(arrayYn,3))
+        array.unshift(arrayXFn1,_pointX), array.unshift(arrayYFn1,_pointY), _resultdraw := 1
+    else if(array.get(arrayYFn1,0) <= array.get(arrayYFn1,1) and (array.get(arrayYn,0) > array.get(arrayYn,1) and array.get(arrayYn,0) > array.get(arrayYn,2) and array.get(arrayYn,1) > array.get(arrayYn,3)) and array.get(arrayYn,2) > array.get(arrayYn,3))
+        array.unshift(arrayXFn1,_pointX), array.unshift(arrayYFn1,_pointY), _resultdraw := 1
+    else if(array.get(arrayYFn1,0) >= array.get(arrayYFn1,1) and _pointY >= array.get(arrayYFn1,0) and (_pointY >= array.get(arrayYFn1,0) or (array.get(arrayYn,0) > array.get(arrayYn,2) and array.get(arrayYn,2) > array.get(arrayYn,1)) or (array.get(arrayYn,0) > array.get(arrayYn,1) and array.get(arrayYn,1) > array.get(arrayYn,2) and array.get(arrayYn,2) > array.get(arrayYn,3))))
+        array.set(arrayXFn1, 0, _pointX), array.set(arrayYFn1, 0, _pointY), _resultdraw := 2
+    else if(array.get(arrayYFn1,0) <= array.get(arrayYFn1,1) and _pointY <= array.get(arrayYFn1,0) and (_pointY <= array.get(arrayYFn1,0) or (array.get(arrayYn,0) < array.get(arrayYn,2) and array.get(arrayYn,2) < array.get(arrayYn,1)) or (array.get(arrayYn,0) < array.get(arrayYn,1) and array.get(arrayYn,1) < array.get(arrayYn,2) and array.get(arrayYn,2) < array.get(arrayYn,3))))
+        array.set(arrayXFn1, 0, _pointX), array.set(arrayYFn1, 0, _pointY), _resultdraw := 2
+    [_resultdraw]
+
+// Tính toán sóng phụ (Sub-swing)
+f_CalculateSFn1(_pointX, _pointY, _arrayMark, _mIdxMark, arraySXFn1, arraySYFn1) =>
+    int _resultdraw = 0
+    if(array.get(_arrayMark,_mIdxMark) == 0)
+        if((array.get(arraySYFn1,0) >= array.get(arraySYFn1,1) and _pointY >= array.get(arraySYFn1,0)) or (array.get(arraySYFn1,0) <= array.get(arraySYFn1,1) and _pointY <= array.get(arraySYFn1,0)))
+            array.set(arraySXFn1, 0, _pointX), array.set(arraySYFn1, 0, _pointY), _resultdraw := 2
+        else if((array.get(arraySYFn1,0) >= array.get(arraySYFn1,1) and _pointY < array.get(arraySYFn1,1)) or (array.get(arraySYFn1,0) <= array.get(arraySYFn1,1) and _pointY > array.get(arraySYFn1,1)))
+            array.unshift(arraySXFn1,_pointX), array.unshift(arraySYFn1,_pointY), _resultdraw := 1
+        else if((array.get(arraySYFn1,0) >= array.get(arraySYFn1,1) and _pointY < array.get(arraySYFn1,0) and _pointY > array.get(arraySYFn1,1)) or (array.get(arraySYFn1,0) <= array.get(arraySYFn1,1) and _pointY > array.get(arraySYFn1,0) and _pointY < array.get(arraySYFn1,1)))
+            array.unshift(arraySXFn1,_pointX), array.unshift(arraySYFn1,_pointY), array.set(_arrayMark,_mIdxMark,_pointY), _resultdraw := 1
+    else if(array.get(_arrayMark,_mIdxMark) > 0)
+        if((array.get(arraySYFn1,0) >= array.get(arraySYFn1,1) and _pointY < array.get(arraySYFn1,1)) or (array.get(arraySYFn1,0) <= array.get(arraySYFn1,1) and _pointY > array.get(arraySYFn1,1)))
+            array.unshift(arraySXFn1,_pointX), array.unshift(arraySYFn1,_pointY), array.set(_arrayMark,_mIdxMark,0), _resultdraw := 1
+        else if((array.get(arraySYFn1,0) >= array.get(arraySYFn1,1) and _pointY > array.get(arraySYFn1,2)) or (array.get(arraySYFn1,0) <= array.get(arraySYFn1,1) and _pointY < array.get(arraySYFn1,2)))
+            array.set(arraySXFn1, 0, _pointX), array.set(arraySYFn1, 0, _pointY), array.set(_arrayMark,_mIdxMark,0), _resultdraw := 2
+        else if((array.get(arraySYFn1,0) >= array.get(arraySYFn1,1) and _pointY <= array.get(arraySYFn1,2) and _pointY >= array.get(arraySYFn1,0)) or (array.get(arraySYFn1,0) <= array.get(arraySYFn1,1) and _pointY >= array.get(arraySYFn1,2) and _pointY <= array.get(arraySYFn1,0)))
+            array.set(arraySXFn1, 0, _pointX), array.set(arraySYFn1, 0, _pointY), array.set(_arrayMark,_mIdxMark,_pointY), _resultdraw := 2
+    [_resultdraw]
+
+f_CalculateRemoveDuplicateLine(arrayLine, arraySLine) =>
+    if(array.size(arraySLine) > 1 and array.size(arrayLine) > 1)
+        if(line.get_y1(array.get(arraySLine,1)) == line.get_y1(array.get(arrayLine,1)) and line.get_y2(array.get(arraySLine,1)) == line.get_y2(array.get(arrayLine,1)) and line.get_x1(array.get(arraySLine,1)) == line.get_x1(array.get(arrayLine,1)) and line.get_x2(array.get(arraySLine,1)) == line.get_x2(array.get(arrayLine,1)))
+            line.delete(array.get(arrayLine,1))
+            array.remove(arrayLine,1)
+
+f_CalculateChoCh(arraySXFn1, arraySYFn1) =>
+    int _X = 0, float _Y = 0
+    if((array.get(arraySYFn1,3) > array.get(arraySYFn1,2) and array.get(arraySYFn1,3) < array.get(arraySYFn1,1) and array.get(arraySYFn1,0) < array.get(arraySYFn1,2)) or (array.get(arraySYFn1,3) < array.get(arraySYFn1,2) and array.get(arraySYFn1,3) > array.get(arraySYFn1,1) and array.get(arraySYFn1,0) > array.get(arraySYFn1,2)))
+        _X := array.get(arraySXFn1,2), _Y := array.get(arraySYFn1,2)
+    [_X, _Y]
+
+f_CalculateDrawF(_drawF, arrayLine, arrayX, arrayY, showChoCh, arrayMChoCh, idxChoCh, _color) =>
+    if(_drawF > 0)
+        if(_drawF == 1)
+            array.unshift(arrayLine, line.new(array.get(arrayX,1), array.get(arrayY,1), array.get(arrayX,0), array.get(arrayY,0), color = _color, xloc = xloc.bar_time, width = 1, style = line.style_dotted))
+        else if(_drawF == 2 and array.size(arrayLine) > 0)
+            line.set_xy2(array.get(arrayLine,0), array.get(arrayX,0), array.get(arrayY,0))
+        [XCh, YCh] = f_CalculateChoCh(arrayX, arrayY)
+        if(showChoCh and YCh > 0 and array.get(arrayMChoCh, idxChoCh) != YCh)
+            array.set(arrayMChoCh, idxChoCh, YCh)
+            line.new(XCh, YCh, time, YCh, color = _color, xloc = xloc.bar_time, width = 1, style = line.style_dotted)
+            alertGann("i-Minor CHoCH")
+
+f_CalculateDrawSF(_drawSF, arrayLine, arraySLine, arraySX, arraySY, showChoCh, arrayMChoCh, idxChoCh, _color) =>
+    if(_drawSF > 0)
+        if(_drawSF == 1)
+            array.unshift(arraySLine, line.new(array.get(arraySX,1), array.get(arraySY,1), array.get(arraySX,0), array.get(arraySY,0), color = _color, xloc = xloc.bar_time, width = 1))
+        else if(_drawSF == 2 and array.size(arraySLine) > 0)
+            line.set_xy2(array.get(arraySLine,0), array.get(arraySX,0), array.get(arraySY,0))
         
-//     if show_open and not DOcolor and not barstate.isconfirmed and barstate.isrealtime
-//         var open_line  = line.new(x1=daily_time, x2=rightbar(extend_right), y1=daily_open, y2=daily_open, color = daily_color, width=1, xloc = xloc.bar_time)
-//         var open_label = label.new(x=rightbar(extend_right), y=daily_open, text='Open ' + str.tostring(daily_open), style = label.style_label_left, color = transp,textcolor = daily_color, size = size.small, xloc = xloc.bar_time)
-//         line.set_x1(open_line, daily_time)
-//         line.set_x2(open_line, rightbar(extend_right))
-//         line.set_y1(open_line, daily_open)
-//         line.set_y2(open_line, daily_open)
-//         label.set_x(open_label, rightbar(extend_right))
-//         label.set_y(open_label, daily_open)
+        f_CalculateRemoveDuplicateLine(arrayLine, arraySLine)
+        
+        [XChS, YChS] = f_CalculateChoCh(arraySX, arraySY)
+        
+        // SỬA TẠI ĐÂY: Bỏ idxIdxChoCh =
+        if(showChoCh and YChS > 0 and array.get(arrayMChoCh, idxChoCh) != YChS)
+            array.set(arrayMChoCh, idxChoCh, YChS) 
+            line.new(XChS, YChS, time, YChS, color = _color, xloc = xloc.bar_time, width = 1, style = line.style_dashed)
+            alertGann("Minor CHoCH")
 
-// Day bias TTrader
-// © tradeforopp
+// --- ARRAYS & VARIABLES ---
+var arrayMarkGannML      = array.new_float(1, 0) // Chỉ cần 1 chỉ số cho F1
+var arrayMarkChoChGannML = array.new_float(2, 0) // Chỉ cần 2 chỉ số cho F1 và SF1
+var arrayXF0GannML       = array.new_int(5, time)
+var arrayYF0GannML       = array.new_float(5, close)
 
-//@version=5
-// indicator("TTrades Daily Bias [TFO]", "TTrades Daily Bias [TFO]", true, max_lines_count = 500, max_labels_count = 500)
+var arrayXF1GannML       = array.new_int(5, time)
+var arrayYF1GannML       = array.new_float(5, close)
+var arrayLineF1GannML    = array.new_line()
 
-var g_VIS = "Bias"
-d_stats = input.bool(true, "Daily Bias", tooltip = "Áp dụng TTrades bias concepts cho 1 Day timeframe", group = g_VIS)
-w_stats = input.bool(true, "Weekly Bias", tooltip = "Áp dụng TTrades bias concepts cho 1 Week timeframe", group = g_VIS)
+var arraySXF1GannML      = array.new_int(5, time)
+var arraySYF1GannML      = array.new_float(5, close)
+var arraySLineF1GannML   = array.new_line()
 
-
-var g_PLT = "Plotting"
-bull_color = input.color(color.teal, "Bull / Bear Bias Colors", inline = "COLOR", group = g_PLT)
-bear_color = input.color(color.red, "", inline = "COLOR", group = g_PLT)
-d_bias_plot = input.bool(false, "Plot Daily Bias", inline = "DBIAS", group = g_PLT)
-w_bias_plot = input.bool(false, "Plot Weekly Bias", inline = "WBIAS", group = g_PLT)
-d_bias_loc = input.string('Top', "", inline = "DBIAS", options = ['Top','Bottom'], group = g_PLT)
-w_bias_loc = input.string('Bottom', "", inline = "WBIAS", options = ['Top','Bottom'], group = g_PLT)
-
-var g_STY = "Style"
-before_raid_color = input.color(#801922, "Before / After Hit Colors", inline = "HIT", tooltip = "All previous high and low lines will start out as this color", group = g_STY)
-after_raid_color = input.color(#006064, "", inline = "HIT", tooltip = "Once a previous high or low line is reached, it will become this color", group = g_STY)
-stop_ext = input.bool(true, "Stop Extending Lines After Hit", tooltip = "Once a previous high or low line is reached, its line will stop extending", group = g_STY)
-use_d_sep = input.bool(true, "Day Separator", inline = "DSEP", group = g_STY)
-use_w_sep = input.bool(true, "Week Separator", inline = "WSEP", group = g_STY)
-d_sep = input.color(color.new(color.black, 88), "", inline = "DSEP", group = g_STY)
-w_sep = input.color(color.new(color.black, 64), "", inline = "WSEP", group = g_STY)
-line_width = input.int(1, "Line Width", group = g_STY)
-
-var g_TBL = "Table"
-tbl_show_stats = input.bool(false, "Show Statistics", tooltip = "Show statistics on bias accuracy\n\nSuccess Rate: how often has price successfully reached the assigned draw on liquidity?\n\nClose Thru Rate: from the number of times that price reached the assigned draw on liquidity, how often did it close through that level?\n\nSample Size: the total number of times that a given bias was assigned", group = g_TBL)
-tbl_loc = input.string('Top Right', "Position", options = ['Bottom Center', 'Bottom Left', 'Bottom Right', 'Middle Center', 'Middle Left', 'Middle Right', 'Top Center', 'Top Left', 'Top Right'], group = g_TBL)
-tbl_size = input.string('Tiny', "Size", options = ['Auto', 'Tiny', 'Small', 'Normal', 'Large', 'Huge'], group = g_TBL)
-
-new_day = timeframe.change("D")
-new_week = timeframe.change("W")
-
-can_plot_d = timeframe.in_seconds() < timeframe.in_seconds("D")
-can_plot_w = timeframe.in_seconds() < timeframe.in_seconds("W")
-
-if use_d_sep and new_day and can_plot_d
-    line.new(bar_index, high*1.000001, bar_index, low, color = d_sep, extend = extend.both, width = line_width)
-if use_w_sep and new_week and can_plot_w
-    line.new(bar_index, high*1.000001, bar_index, low, color = w_sep, extend = extend.both, width = line_width)
-
-type lines
-    line ph_line = na
-    line pl_line = na
-    bool hit_ph_line = false
-    bool hit_pl_line = false
-
-type info
-    float ph
-    float pl
-    float ch
-    float cl
-    float co
-
-    bool p_up
-
-    int bias = 0
-    int bias_ph = 0
-    int bias_pl = 0
-    int hit_ph = 0
-    int hit_pl = 0
-    int close_ph = 0
-    int close_pl = 0
+// --- MAIN EXECUTION ---
+f_CalculateAndDrawFn1(_pointX, _pointY) =>
+    array.unshift(arrayXF0GannML, _pointX)
+    array.unshift(arrayYF0GannML, _pointY)
     
-get_table_pos(pos) =>
-    switch pos
-        "Bottom Center" => position.bottom_center
-        "Bottom Left" => position.bottom_left
-        "Bottom Right" => position.bottom_right
-        "Middle Center" => position.middle_center
-        "Middle Left" => position.middle_left
-        "Middle Right" => position.middle_right
-        "Top Center" => position.top_center
-        "Top Left" => position.top_left
-        "Top Right" => position.top_right
+    if(showF1GannML or showSF1GannML)
+        [drawF1] = f_CalculateFn1(_pointX, _pointY, arrayXF0GannML, arrayYF0GannML, arrayXF1GannML, arrayYF1GannML)
+        f_CalculateDrawF(showF1GannML ? drawF1 : 0, arrayLineF1GannML, arrayXF1GannML, arrayYF1GannML, showChoChF1GannML, arrayMarkChoChGannML, 0, colorF1GannML)
+        
+        if(drawF1 > 0 and showSF1GannML)
+            [drawSF1] = f_CalculateSFn1(_pointX, _pointY, arrayMarkGannML, 0, arraySXF1GannML, arraySYF1GannML)
+            f_CalculateDrawSF(showSF1GannML ? drawSF1 : 0, arrayLineF1GannML, arraySLineF1GannML, arraySXF1GannML, arraySYF1GannML, showChoChSF1GannML, arrayMarkChoChGannML, 1, colorF1GannML)
 
-get_table_size(size) =>
-    switch size
-        'Tiny' => size.tiny
-        'Small' => size.small
-        'Normal' => size.normal
-        'Large' => size.large
-        'Huge' => size.huge
-        'Auto' => size.auto
+f_CalculateAndDraw(_pointX, _pointY1, _pointY2) =>
+    if((array.get(arrayYF0GannML,0) > _pointY1 and array.get(arrayYF0GannML,0) > _pointY2) or (array.get(arrayYF0GannML,0) < _pointY1 and array.get(arrayYF0GannML,0) < _pointY2))
+        f_CalculateAndDrawFn1(time, array.get(arrayYF0GannML,1))
+    f_CalculateAndDrawFn1(time, _pointY1)
+    f_CalculateAndDrawFn1(time, _pointY2)
 
-handle_bias(info n, string tf) =>
-    _yloc   = yloc.price
-    _style  = tf == "D" ? label.style_label_up : label.style_label_down
-    _y      = tf == "D" ? n.cl : n.ch
-    can_plot = tf == "D" ? can_plot_d : can_plot_w
-    _text_bias_size = size.tiny
-    if close[1] > n.ph
-        if n.bias == 1
-            n.close_ph += 1
-        n.bias := 1
-        if bias_reason and can_plot
-            txt = "Đóng cửa trên P"+tf+"H\nBias P"+tf+"H"
-            label.new(bar_index, _y, txt, textcolor = chart.fg_color, color = chart.bg_color, yloc = _yloc, style = _style, size = _text_bias_size)
-    else if close[1] < n.pl
-        if n.bias == -1
-            n.close_pl += 1
-        n.bias := -1
-        if bias_reason and can_plot
-            txt = "Đóng cửa dưới P"+tf+"L\nBias P"+tf+"L"
-            label.new(bar_index, _y, txt, textcolor = chart.fg_color, color = chart.bg_color, yloc = _yloc, style = _style, size = _text_bias_size)
-    else if close[1] < n.ph and close[1] > n.pl and n.ch > n.ph and n.cl > n.pl
-        n.bias := -1
-        if bias_reason and can_plot
-            txt = "Không thể đóng ở trên P"+tf+"H\nBias P"+tf+"L"
-            label.new(bar_index, _y, txt, textcolor = chart.fg_color, color = chart.bg_color, yloc = _yloc, style = _style, size = _text_bias_size)
-    else if close[1] > n.pl and close[1] < n.ph and n.ch < n.ph and n.cl < n.pl
-        n.bias := 1
-        if bias_reason and can_plot
-            txt = "Không thể đóng ở dưới P"+tf+"L\nBias P"+tf+"H"
-            label.new(bar_index, _y, txt, textcolor = chart.fg_color, color = chart.bg_color, yloc = _yloc, style = _style, size = _text_bias_size)
-    else if n.ch <= n.ph and n.cl >= n.pl
-        if n.p_up 
-            n.bias := 1
+highPrev = high
+lowPrev  = low
+if(barstate.isconfirmed)
+    if(high > highPrev[1] and low > lowPrev[1])
+        f_CalculateAndDraw(time, low, high)
+    else if(high < highPrev[1] and low < lowPrev[1])
+        f_CalculateAndDraw(time, high, low)
+    else if((high >= highPrev[1] and low < lowPrev[1]) or (high > highPrev[1] and low <= lowPrev[1]))
+        if(close > open)
+            f_CalculateAndDraw(time, low, high)
         else
-            n.bias := -1
-        if bias_reason and can_plot
-            txt = "Đóng nến bên trong\nBias P"+tf + (n.p_up ? "H" : "L")
-            label.new(bar_index, _y, txt, textcolor = chart.fg_color, color = chart.bg_color, yloc = _yloc, style = _style, size = _text_bias_size)
-    else
-        n.bias := 0
-        if bias_reason and can_plot
-            txt = "Outside Bar nhưng không đóng cửa bên trong\nNo Bias"
-            label.new(bar_index, _y, txt, textcolor = chart.fg_color, color = chart.bg_color, yloc = _yloc, style = _style, size = _text_bias_size)
-
-    if n.bias == 1
-        n.bias_ph += 1
-        alert("Bias P"+tf+"H", alert.freq_once_per_bar)
-    else if n.bias == -1
-        n.bias_pl += 1
-        alert("Bias P"+tf+"L", alert.freq_once_per_bar)
-
-
-method update_info(info n, string tf) =>
-    if (tf == "D" ? new_day : new_week)
-        if not na(n.ch)
-            handle_bias(n, tf)
-            
-            if close[1] >= n.co
-                n.p_up := true
-            else
-                n.p_up := false
-
-            n.ph := n.ch
-            n.pl := n.cl
-            n.ch := high
-            n.cl := low
-            n.co := open
-            
-    if na(n.ch)
-        n.ch := high
-        n.ch := low
-    else
-        n.ch := math.max(high, n.ch)
-        n.cl := math.min(low,  n.cl)
-            
-
-method update_lines(lines[] L, info n, string tf) =>
-    hit_high = false, hit_low = false
-    can_plot = tf == "D" ? can_plot_d : can_plot_w
-    if (tf == "D" ? new_day : new_week)
-        L.pop()
-        _right = time + timeframe.in_seconds(tf)*1000
-        _style = tf == "D" ? line.style_solid : line.style_dashed
-        L.unshift(lines.new(line.new(time, n.ph, _right, n.ph, xloc = xloc.bar_time, color = can_plot ? before_raid_color : na, style = _style, width = line_width), line.new(time, n.pl, _right, n.pl, xloc = xloc.bar_time, color = can_plot ? before_raid_color : na, style = _style, width = line_width), false, false))
-    for i = 0 to L.size() - 1
-        x = L.get(i)
-        if not na(x.ph_line)
-            if high >= x.ph_line.get_y1() and not x.hit_ph_line
-                if stop_ext
-                    x.ph_line.set_x2(time)
-                if n.bias == 1
-                    n.hit_ph += 1 
-                x.hit_ph_line := true
-                if can_plot
-                    x.ph_line.set_color(after_raid_color)
-                hit_high := true
-                alert("Hit P"+tf+"H", alert.freq_once_per_bar)
-            if low <= x.pl_line.get_y1() and not x.hit_pl_line
-                if stop_ext
-                    x.pl_line.set_x2(time)
-                if n.bias == -1 
-                    n.hit_pl += 1
-                x.hit_pl_line := true
-                if can_plot
-                    x.pl_line.set_color(after_raid_color)
-                hit_low := true
-                alert("Hit P"+tf+"L", alert.freq_once_per_bar)
-    [hit_high, hit_low]
-
-var d_info = info.new()
-var w_info = info.new()
-
-var d_lines = array.new<lines>(1, lines.new())
-var w_lines = array.new<lines>(1, lines.new())
-
-d_hit_high = false
-d_hit_low  = false
-
-w_hit_high = false
-w_hit_low  = false
-
-if d_stats and timeframe.in_seconds() <= timeframe.in_seconds("D")
-    d_info.update_info("D")
-    [hr, lr] = d_lines.update_lines(d_info, "D")
-    d_hit_high := hr
-    d_hit_low  := lr
-
-if w_stats and timeframe.in_seconds() <= timeframe.in_seconds("W")
-    w_info.update_info("W")
-    [hr, lr] = w_lines.update_lines(w_info, "W")
-    w_hit_high := hr
-    w_hit_low  := lr
-
-// plotshape(can_plot_d and d_hit_high, "PDH Raid", style = shape.triangleup,   location = location.abovebar, color = after_raid_color, size = size.tiny)
-// plotshape(can_plot_d and d_hit_low,  "PDL Raid", style = shape.triangledown, location = location.belowbar, color = after_raid_color, size = size.tiny)
-// plotshape(can_plot_w and w_hit_high, "PWH Raid", style = shape.triangleup,   location = location.abovebar, color = after_raid_color, size = size.tiny)
-// plotshape(can_plot_w and w_hit_low,  "PWL Raid", style = shape.triangledown, location = location.belowbar, color = after_raid_color, size = size.tiny)
-
-plotshape(d_bias_plot, "Daily Bias", style = shape.square, size = size.tiny, location = d_bias_loc == 'Top' ? location.top : location.bottom, color = d_info.bias == 1 ? bull_color : d_info.bias == -1 ? bear_color : na)
-plotshape(w_bias_plot, "Weekly Bias", style = shape.square, size = size.tiny, location = w_bias_loc == 'Top' ? location.top : location.bottom, color = w_info.bias == 1 ? bull_color : w_info.bias == -1 ? bear_color : na)
-
-alertcondition(new_day and d_info.bias ==  1, "Bias PDH", "Bias PDH")
-alertcondition(new_day and d_info.bias == -1, "Bias PDL", "Bias PDL")
-alertcondition(new_day and d_info.bias ==  0, "No Daily Bias", "No Daily Bias")
-
-alertcondition(new_week and w_info.bias ==  1, "Bias PWH", "Bias PWH")
-alertcondition(new_week and w_info.bias == -1, "Bias PWL", "Bias PWL")
-alertcondition(new_week and w_info.bias ==  0, "No Weekly Bias", "No Weekly Bias")
-
-alertcondition(d_hit_high, "Hit PDH", "Hit PDH")
-alertcondition(d_hit_low,  "Hit PDL", "Hit PDL")
-
-alertcondition(w_hit_high, "Hit PWH", "Hit PWH")
-alertcondition(w_hit_low,  "Hit PWL", "Hit PWL")
-
-format_result(int hit, int bias) =>
-    result = ""
-    if bias > 0
-        result := str.tostring(math.floor(hit / bias * 1000) / 10)
-    else
-        result := "0"
-    result += "%"
-
-format_color(bool bull, info n, lines[] L) =>
-    color result = na
-    if bull ? (n.bias == 1) : (n.bias == -1)
-        if bull ? (L.get(0).hit_ph_line) : (L.get(0).hit_pl_line)
-            result := color.new(after_raid_color, 50)
-        else
-            result := color.new(before_raid_color, 50)
-
-var stats = table.new(get_table_pos(tbl_loc), 20, 20, chart.bg_color, chart.fg_color, 2, chart.fg_color, 1)
-var text_size = get_table_size(tbl_size)
-if barstate.islast
-    table.cell(stats, 0, 0, "Bias", text_color = chart.fg_color, text_size = text_size)
-    if tbl_show_stats
-        table.cell(stats, 1, 0, "Success\nRate", text_color = chart.fg_color, text_size = text_size)
-        table.cell(stats, 2, 0, "Close Thru\nRate", text_color = chart.fg_color, text_size = text_size)
-        table.cell(stats, 3, 0, "Sample\nSize", text_color = chart.fg_color, text_size = text_size)
-
-    if d_stats
-        table.cell(stats, 0, 1, "PDH", text_color = chart.fg_color, bgcolor = format_color(true,  d_info, d_lines), text_size = text_size)
-        table.cell(stats, 0, 2, "PDL", text_color = chart.fg_color, bgcolor = format_color(false, d_info, d_lines), text_size = text_size)
-
-        if tbl_show_stats
-            table.cell(stats, 1, 1, format_result(d_info.hit_ph, d_info.bias_ph), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 1, 2, format_result(d_info.hit_pl, d_info.bias_pl), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 2, 1, format_result(d_info.close_ph, d_info.hit_ph), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 2, 2, format_result(d_info.close_pl, d_info.hit_pl), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 3, 1, str.tostring(d_info.bias_ph), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 3, 2, str.tostring(d_info.bias_pl), text_color = chart.fg_color, text_size = text_size)
-    
-    if w_stats
-        table.cell(stats, 0, 3, "PWH", text_color = chart.fg_color, bgcolor = format_color(true,  w_info, w_lines), text_size = text_size)
-        table.cell(stats, 0, 4, "PWL", text_color = chart.fg_color, bgcolor = format_color(false, w_info, w_lines), text_size = text_size)
-    
-        if tbl_show_stats
-            table.cell(stats, 1, 3, format_result(w_info.hit_ph, w_info.bias_ph), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 1, 4, format_result(w_info.hit_pl, w_info.bias_pl), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 2, 3, format_result(w_info.close_ph, w_info.hit_ph), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 2, 4, format_result(w_info.close_pl, w_info.hit_pl), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 3, 3, str.tostring(w_info.bias_ph), text_color = chart.fg_color, text_size = text_size)
-            table.cell(stats, 3, 4, str.tostring(w_info.bias_pl), text_color = chart.fg_color, text_size = text_size)
-
-plot(d_info.bias, "Daily Bias",  color = na, display = display.none)
-plot(w_info.bias, "Weekly Bias", color = na, display = display.none)
-// End region Custom
-
+            f_CalculateAndDraw(time, high, low)
+    else if(high[0] <= highPrev[1] and low[0] >= lowPrev[1])
+        highPrev := highPrev[1]
+        lowPrev  := lowPrev[1]
+// end region Gann wave
 
 // ==========================================================
 // BẢN FIX TRIỆT ĐỂ: CHỈ VẼ SÓNG CHUẨN (SHIFT HIGH/LOW)
